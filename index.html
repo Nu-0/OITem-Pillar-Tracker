@@ -119,6 +119,13 @@
     body.layout2 .layout.style2 > #rightCol { min-height: 0; overflow-y: auto; padding-bottom: 12px; }
     body.layout2 .layout.style2 > main,
     body.layout2 .layout.style2 > #rightCol { scrollbar-width: thin; }
+    body.layout2 .layout.style2 > #leftCol,
+    body.layout2 .layout.style2 > #rightCol { overscroll-behavior: contain; }
+    /* 中央列：ビューアは固定、一括出力は残りの高さに収め、あふれたら一括出力の中だけでスクロール */
+    body.layout2 .layout.style2 > main { overflow: hidden; display: flex; flex-direction: column; }
+    body.layout2 .layout.style2 > main > #secViewer { flex: none; }
+    body.layout2 .layout.style2 > main > #secExport { flex: 0 1 auto; min-height: 0; display: flex; flex-direction: column; margin-bottom: 0; }
+    body.layout2 .layout.style2 > main > #secExport > .body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
   }
   /* 画面が狭いときは2列にたたみ、右列の内容は中央列の下に置く */
   @media (max-width: 1400px) {
@@ -159,6 +166,9 @@
   details.panel[open] > summary.ph { border-bottom: 1px solid var(--border); border-radius: 8px 8px 0 0; }
   details.panel > summary.ph:hover { background: var(--panel-2); }
   details.panel > summary.ph .right { margin-left: auto; font-weight: normal; display: flex; align-items: center; gap: 6px; }
+  details.hint-fold { margin-top: 8px; }
+  details.hint-fold > summary { font-size: 11px; font-weight: normal; color: var(--muted); cursor: pointer; user-select: none; }
+  details.hint-fold > summary:hover { color: var(--text); }
   .ph-btn { padding: 2px 8px; font-size: 12px; white-space: nowrap; }
   .ph-info { color: var(--muted); font-size: 11px; max-width: 170px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .ph-info.warn { color: var(--warn); }
@@ -532,8 +542,8 @@
 
   <!-- ============ メイン ============ -->
   <main>
-    <section class="panel" id="secViewer">
-      <h2><span id="viewerTitle">ビューア</span><span class="right" id="modeLabel"></span></h2>
+    <details class="panel fold" id="secViewer" open>
+      <summary class="ph"><span id="viewerTitle">ビューア</span><span class="right"><span id="modeLabel" class="ph-info" style="max-width:60%"></span></span></summary>
       <div class="body">
         <div class="viewer-wrap">
           <canvas id="viewCanvas" tabindex="0" width="640" height="360"></canvas>
@@ -548,7 +558,7 @@
           <button id="roiFrameBtn" title="ROI を設定したフレームへ移動">ROI 設定フレームへ</button>
         </div>
       </div>
-    </section>
+    </details>
 
     <section class="panel" id="secResults">
       <h2>結果
@@ -623,7 +633,10 @@
           <button id="xlsxBtn" class="primary">Excel（サンプルごとにシート）＋ログ</button>
           <button id="zipOverlayBtn">オーバーレイ動画を一括ダウンロード (ZIP)</button>
         </div>
-        <div class="hint">Excel には「Summary」（全サンプルの条件と最大変位・最大力）、「Overlay」（Web の重ね描画と同じ配色の重ね描画グラフ）、動画ごとのシート（A〜Q 列に測定データ、S〜T 列に解析条件、V 列から右に Web と同じ 6 種類のグラフ）が入ります。グラフはセルを参照しているので、値を編集するとグラフも更新されます。Excel を保存すると、同じ名前のログ（_trackerlog.json、読み込んでいる全動画の条件と結果）も自動で保存されます。初回はブラウザが「複数ファイルのダウンロード」の許可を求めることがあるので、許可してください。オーバーレイ動画はこのページを開いている間だけ保持されるため、ページを閉じる前に保存してください。</div>
+        <details class="hint-fold">
+          <summary>出力内容の説明</summary>
+          <div class="hint" style="margin-top:4px">Excel には「Summary」（全サンプルの条件と最大変位・最大力）、「Overlay」（Web の重ね描画と同じ配色の重ね描画グラフ）、動画ごとのシート（A〜Q 列に測定データ、S〜T 列に解析条件、V 列から右に Web と同じ 6 種類のグラフ）が入ります。グラフはセルを参照しているので、値を編集するとグラフも更新されます。Excel を保存すると、同じ名前のログ（_trackerlog.json、読み込んでいる全動画の条件と結果）も自動で保存されます。初回はブラウザが「複数ファイルのダウンロード」の許可を求めることがあるので、許可してください。オーバーレイ動画はこのページを開いている間だけ保持されるため、ページを閉じる前に保存してください。</div>
+        </details>
       </div>
     </section>
   </main>
@@ -2068,6 +2081,9 @@ async function trackVideo(e, label) {
   e.repro = e.logResults ? compareWithLog(e) : null;
 }
 
+function isWideActive() {
+  return document.body.classList.contains("layout2") && window.matchMedia("(min-width: 1401px)").matches;
+}
 async function runAnalysis(list) {
   if (!cvReady) { alert("OpenCV.js の読み込みが完了していません"); return; }
   const targets = list.filter(e => e.file && e.settings.roi && e.firstFrame);
@@ -2075,6 +2091,8 @@ async function runAnalysis(list) {
   if (!targets.length) { alert("解析できる動画がありません（動画の読み込みと ROI 設定が必要です）"); return; }
   state.running = true;
   state.abort = false;
+  // 解析中は進み具合が見えるようビューアを開く
+  $("secViewer").open = true;
   updateButtons();
   updateModeLabel();
   let done = 0, collected = 0;
@@ -2108,6 +2126,8 @@ async function runAnalysis(list) {
     const e = active();
     updateOverlayPreview();
     await gotoFrame(0);
+    // ワイド表示：解析が終わったらビューアを閉じ、一括出力欄に場所を譲る
+    if (!state.abort && done > 0 && isWideActive()) $("secViewer").open = false;
   }
   if (state.abort) setStatus(`中止しました（完了 ${done} 本）。中止した動画は途中までの結果です。`);
   else if (!$("statusText").classList.contains("err")) setStatus(`解析完了: ${done} 本${skipped ? `（ROI 未設定などで ${skipped} 本スキップ）` : ""}` +
@@ -2416,7 +2436,7 @@ function drawPlots() {
   const overlay = state.plotMode === "overlay";
   const colors = SERIES_COLORS.map(cssVar);
   const def = METRIC_DEF[metric];
-  // 変位を px で見ているときは、軌跡も px で描く
+  // 変位を px で見ているときは、軌跡も px で描く。軌跡は動画で見たとおりになるよう dy を上向き正で描く（データ・CSV は下向き正のまま）
   const xyUnit = metric === "dpx" || metric === "dxdypx" ? "px" : "µm";
   const xyKeys = xyUnit === "px" ? ["dx", "dy"] : ["dxu", "dyu"];
   $("xyTitle").textContent = `軌跡 dx–dy (${xyUnit})`;
@@ -2440,7 +2460,7 @@ function drawPlots() {
           highlight: act ? state.viewFrame : null
         });
       });
-      xy.push({ name: v.name, xs: rows.map(r => r[xyKeys[0]]), ys: rows.map(r => r[xyKeys[1]]), color, width: act ? 2.4 : 1.2, alpha: act || vids.length < 4 ? 1 : 0.8, highlight: act ? state.viewFrame : null });
+      xy.push({ name: v.name, xs: rows.map(r => r[xyKeys[0]]), ys: rows.map(r => (r[xyKeys[1]] == null ? null : -r[xyKeys[1]])), color, width: act ? 2.4 : 1.2, alpha: act || vids.length < 4 ? 1 : 0.8, highlight: act ? state.viewFrame : null });
     }
     if (state.colorBy === "group") {
       const seen = new Map();
@@ -2457,7 +2477,7 @@ function drawPlots() {
   } else if (e && e.results.length) {
     series = singleSeries(e, metric, colors);
     const rows = derive(e);
-    xy = [{ name: "trajectory", xs: rows.map(r => r[xyKeys[0]]), ys: rows.map(r => r[xyKeys[1]]), color: colors[0], highlight: state.viewFrame }];
+    xy = [{ name: "trajectory", xs: rows.map(r => r[xyKeys[0]]), ys: rows.map(r => (r[xyKeys[1]] == null ? null : -r[xyKeys[1]])), color: colors[0], highlight: state.viewFrame }];
   }
   const marker = e && e.results.length && (!overlay || e.visible) ? state.viewFrame / e.settings.fps : null;
   plot($("timePlot"), {
@@ -2466,7 +2486,7 @@ function drawPlots() {
     empty: overlay ? "表示するデータがありません（下のリストでチェックしてください）" : "解析結果がありません"
   });
   plot($("xyPlot"), {
-    series: xy, xLabel: `dx (${xyUnit})`, yLabel: `dy (${xyUnit}, 下向き正)`, equal: true,
+    series: xy, xLabel: `dx (${xyUnit})`, yLabel: `dy (${xyUnit}, 上向き正)`, equal: true,
     legendItems: xyLegend || [], empty: overlay ? "表示するデータがありません" : "解析結果がありません"
   });
 }
@@ -3932,8 +3952,16 @@ document.addEventListener("wheel", ev => {
   const left = $("leftCol");
   if (left.contains(ev.target)) return;                       // 左列の上はそのまま
   if (ev.target.closest && ev.target.closest("#colorPop, select")) return;
-  const col = ev.target.closest && ev.target.closest("#layoutRoot > main, #rightCol");
   const dy = ev.deltaMode === 1 ? ev.deltaY * 16 : ev.deltaMode === 2 ? ev.deltaY * left.clientHeight : ev.deltaY;
+  // 一括出力欄があふれているとき：その上のホイールは一括出力欄だけを動かす（端に達しても左列には伝えない）
+  const exp = document.querySelector("#secExport > .body");
+  if (exp && exp.contains(ev.target) || ev.target.closest && ev.target.closest("#secExport")) {
+    if (exp && exp.scrollHeight > exp.clientHeight + 1) {
+      if (!canScroll(exp, dy)) ev.preventDefault();
+      return;
+    }
+  }
+  const col = ev.target.closest && ev.target.closest("#rightCol");
   if (col && canScroll(col, dy)) return;                      // その列が自分でスクロールできるときは任せる
   if (!dy) return;
   ev.preventDefault();
