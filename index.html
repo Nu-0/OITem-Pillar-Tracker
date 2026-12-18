@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>OITem Pillar Tracker v2.14.0</title>
+<title>OITem Pillar Tracker v2.15.0</title>
 <style>
   :root {
     --bg: #f4f5f7;
@@ -102,8 +102,34 @@
     padding: 12px;
     align-items: start;
   }
+  #rightCol { display: none; }
+  /* ワイド：大きいモニター向けの3列（左：標準と同じ／中央：ビューアと一括出力／右：結果） */
+  .layout.style2 { grid-template-columns: 330px minmax(0, 1.15fr) minmax(0, 1fr); }
+  .layout.style2 #rightCol { display: block; }
+  .layout.style2 #rightCol .plots { grid-template-columns: 1fr; }
+  .layout.style2 #viewCanvas { max-height: 62vh; }
+  /* ワイド（広い画面）：ページ全体はスクロールさせず、左列だけをスクロールする。
+     中央・右列は固定（中身が画面より長いときだけ、その列の中でスクロール） */
+  @media (min-width: 1401px) {
+    body.layout2 { height: 100vh; display: flex; flex-direction: column; overflow: hidden; }
+    body.layout2 > header { flex: none; }
+    body.layout2 .layout.style2 { flex: 1; min-height: 0; align-items: stretch; padding-bottom: 0; }
+    body.layout2 .layout.style2 > #leftCol,
+    body.layout2 .layout.style2 > main,
+    body.layout2 .layout.style2 > #rightCol { min-height: 0; overflow-y: auto; padding-bottom: 12px; }
+    body.layout2 .layout.style2 > main,
+    body.layout2 .layout.style2 > #rightCol { scrollbar-width: thin; }
+  }
+  /* 画面が狭いときは2列にたたみ、右列の内容は中央列の下に置く */
+  @media (max-width: 1400px) {
+    .layout.style2 { grid-template-columns: 330px minmax(0, 1fr); }
+    .layout.style2 #leftCol { grid-column: 1; grid-row: 1 / span 2; }
+    .layout.style2 > main { grid-column: 2; grid-row: 1; }
+    .layout.style2 #rightCol { grid-column: 2; grid-row: 2; }
+  }
   @media (max-width: 1000px) {
-    .layout { grid-template-columns: 1fr; }
+    .layout, .layout.style2 { grid-template-columns: 1fr; }
+    .layout.style2 #leftCol, .layout.style2 > main, .layout.style2 #rightCol { grid-column: auto; grid-row: auto; }
   }
   .panel {
     background: var(--panel);
@@ -295,9 +321,13 @@
 
 <header>
   <h1>OITem Pillar Tracker</h1>
-  <span class="ver">v2.14.0</span>
+  <span class="ver">v2.15.0</span>
   <span class="spacer"></span>
   <span id="cvStatus">OpenCV.js 読み込み中...</span>
+  <div class="seg" id="layoutSeg" title="画面レイアウト">
+    <button data-layout="1" title="2列">標準</button>
+    <button data-layout="2" title="3列（大きいモニター向け。狭い画面では2列にたたみます）">ワイド</button>
+  </div>
   <div class="seg" id="themeSeg" title="テーマ">
     <button data-theme="auto">自動</button>
     <button data-theme="light">ライト</button>
@@ -305,9 +335,9 @@
   </div>
 </header>
 
-<div class="layout">
+<div class="layout" id="layoutRoot">
   <!-- ============ 左サイドバー ============ -->
-  <aside>
+  <aside id="leftCol">
     <details class="panel fold" id="pnlVideos" open>
       <summary class="ph">動画 <span class="right"><span id="videoCount" class="badge">0</span></span></summary>
       <div class="body">
@@ -502,7 +532,7 @@
 
   <!-- ============ メイン ============ -->
   <main>
-    <section class="panel">
+    <section class="panel" id="secViewer">
       <h2><span id="viewerTitle">ビューア</span><span class="right" id="modeLabel"></span></h2>
       <div class="body">
         <div class="viewer-wrap">
@@ -520,7 +550,7 @@
       </div>
     </section>
 
-    <section class="panel">
+    <section class="panel" id="secResults">
       <h2>結果
         <span class="right row tight" style="margin:0">
           <button id="csvBtn">CSV（この動画）</button>
@@ -579,7 +609,7 @@
       </div>
     </section>
 
-    <section class="panel">
+    <section class="panel" id="secExport">
       <h2>一括出力 <span class="right" style="color:var(--muted);font-size:11px;font-weight:normal">チェックした動画が対象です</span></h2>
       <div class="body">
         <div class="list-tools" style="margin-top:0">
@@ -597,6 +627,8 @@
       </div>
     </section>
   </main>
+  <!-- ワイド（3列）のときだけ使う右列 -->
+  <aside id="rightCol"></aside>
 </div>
 
 <div id="colorPop" role="dialog" aria-label="グループの色">
@@ -612,7 +644,7 @@
 
 <script>
 "use strict";
-const APP_VERSION = "2.14.0";
+const APP_VERSION = "2.15.0";
 const LOG_FORMAT = "oitem-pillar-tracker-log";
 
 // ------------------------------------------------------------------
@@ -2584,6 +2616,7 @@ document.addEventListener("mousedown", ev => {
   if (pop.style.display === "block" && !pop.contains(ev.target) && !ev.target.classList.contains("swatch-btn")) closeColorPop();
 });
 document.addEventListener("keydown", ev => { if (ev.key === "Escape") closeColorPop(); });
+$("leftCol").addEventListener("scroll", () => closeColorPop());
 
 // ------------------------------------------------------------------
 // 出力：CSV
@@ -3869,7 +3902,48 @@ $("dsBrowserBtn").onclick = () => {
 
 initDataset();
 
+// ------------------------------------------------------------------
+// 画面レイアウト（標準：2列／ワイド：3列）
+// ------------------------------------------------------------------
+const LAYOUTS = {
+  1: { left: ["pnlVideos", "pnlGroups", "pnlSettings", "pnlLog", "pnlDataset", "pnlHelp"], main: ["secViewer", "secResults", "secExport"], right: [] },
+  2: { left: ["pnlVideos", "pnlGroups", "pnlSettings", "pnlLog", "pnlDataset", "pnlHelp"], main: ["secViewer", "secExport"], right: ["secResults"] }
+};
+function applyLayout(n) {
+  const L = LAYOUTS[n] ? n : 1;
+  const cfg = LAYOUTS[L];
+  const cols = { left: $("leftCol"), main: document.querySelector("#layoutRoot > main"), right: $("rightCol") };
+  for (const [col, list] of Object.entries(cfg)) for (const id of list) cols[col].appendChild($(id));
+  $("layoutRoot").classList.toggle("style2", L === 2);
+  document.body.classList.toggle("layout2", L === 2);
+  for (const b of $("layoutSeg").querySelectorAll("button")) b.classList.toggle("on", Number(b.dataset.layout) === L);
+  try { localStorage.setItem("oitem-layout", String(L)); } catch {}
+  requestAnimationFrame(() => { drawPlots(); });
+}
+for (const b of $("layoutSeg").querySelectorAll("button")) b.onclick = () => applyLayout(Number(b.dataset.layout));
+// ワイド（広い画面）：中央・右列の上でホイールを回しても左列をスクロールする
+// （中央・右列の中身が長くてその列自体がスクロールできる場合は、その列を優先）
+function canScroll(el, dy) {
+  if (!el || el.scrollHeight <= el.clientHeight + 1) return false;
+  return dy > 0 ? el.scrollTop + el.clientHeight < el.scrollHeight - 1 : el.scrollTop > 0;
+}
+document.addEventListener("wheel", ev => {
+  if (!document.body.classList.contains("layout2") || ev.ctrlKey || !window.matchMedia("(min-width: 1401px)").matches) return;
+  const left = $("leftCol");
+  if (left.contains(ev.target)) return;                       // 左列の上はそのまま
+  if (ev.target.closest && ev.target.closest("#colorPop, select")) return;
+  const col = ev.target.closest && ev.target.closest("#layoutRoot > main, #rightCol");
+  const dy = ev.deltaMode === 1 ? ev.deltaY * 16 : ev.deltaMode === 2 ? ev.deltaY * left.clientHeight : ev.deltaY;
+  if (col && canScroll(col, dy)) return;                      // その列が自分でスクロールできるときは任せる
+  if (!dy) return;
+  ev.preventDefault();
+  left.scrollBy({ top: dy, behavior: "auto" });
+}, { passive: false });
+
 // 初期表示
+let savedLayout = 1;
+try { savedLayout = Number(localStorage.getItem("oitem-layout")) || 1; } catch {}
+applyLayout(savedLayout);
 let savedTheme = "dark";
 try { savedTheme = localStorage.getItem("oitem-theme") || "dark"; } catch {}
 applyTheme(savedTheme);
